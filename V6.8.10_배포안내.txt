@@ -1,0 +1,14 @@
+DESIGN SOCKS V6.8.10 배포 안내
+
+변경내용
+- 관리자 대신주문 카톡·문자 붙여넣기에서 일반·A·M 품번 선택창 누락 수정
+- 2/2A, 12/12A, 16/16A 등 같은 기본번호 후보 전체에 적용
+
+Supabase SQL 실행 없음
+
+배포명령
+git add .
+git commit -m "release v6.8.10 proxy item variant choice"
+git push origin main
+
+배포 후 Ctrl+F5를 누르고 좌측 하단 V6.8.10을 확인합니다.

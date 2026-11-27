@@ -258,7 +258,9 @@ function analyzeProxyPaste(text){
 function renderProxyPasteAnalysis(){
  const text=String($('proxyPasteInput')?.value||'').trim();if(!text)return alert('붙여넣을 주문정보를 입력하세요.');if(!pendingProxyPasteAnalysis)pendingProxyPasteAnalysis=analyzeProxyPaste(text);const {fields,items:rows}=pendingProxyPasteAnalysis,box=$('proxyPasteAnalysis');
  const option=(key,label,value,wide='',defaultChecked=false)=>`<label class="${wide}"><input type="checkbox" data-smart-field="${key}" ${value&&defaultChecked?'checked':''} ${value?'':'disabled'}><span><b>${label}</b><br>${esc(value||'인식 안 됨')}</span></label>`;
- box.innerHTML=`<h3>자동 분석 결과 · 적용할 항목만 선택</h3><div class="smart-paste-options">${option('items','품번·수량',rows.map(row=>`${row.item} ${row.qty}죽`).join(', '),'smart-paste-items',true)}${option('customer','거래처명',fields.customer,'',true)}${option('delivery','실제 납품처명',fields.delivery,'',true)}${option('memo','메모',fields.memo)}</div>${rows.length?'':'<p class="smart-paste-warning">인식된 품번이 없습니다. 원문을 확인해 주세요.</p>'}`;box.hidden=false;$('confirmProxyPaste').hidden=false;$('proxyPasteResult').textContent='분석 결과를 확인한 뒤 선택 항목 적용을 눌러주세요.';
+ const itemRows=rows.map((row,index)=>{const resolution=resolveProxyItem(row.item);if(resolution.candidates.length<=1)return`<span>${esc(row.item)} ${Number(row.qty||1)}죽</span>`;return`<div class="smart-paste-item-choice"><b>${esc(row.item)} ${Number(row.qty||1)}죽</b><select data-smart-item-choice="${index}" aria-label="${esc(row.item)} 품번 종류 선택"><option value="">종류를 선택하세요</option>${resolution.candidates.map(item=>`<option value="${esc(item.item_number)}">${esc(proxyItemKind(item.item_number))} · ${esc(item.item_number)}</option>`).join('')}</select></div>`}).join('');
+ const itemsOption=`<label class="smart-paste-items"><input type="checkbox" data-smart-field="items" ${rows.length?'checked':'disabled'}><span><b>품번·수량</b><br><span class="smart-paste-item-choice-list">${itemRows||'인식 안 됨'}</span></span></label>`;
+ box.innerHTML=`<h3>자동 분석 결과 · 적용할 항목만 선택</h3><div class="smart-paste-options">${itemsOption}${option('customer','거래처명',fields.customer,'',true)}${option('delivery','실제 납품처명',fields.delivery,'',true)}${option('memo','메모',fields.memo)}</div>${rows.length?'':'<p class="smart-paste-warning">인식된 품번이 없습니다. 원문을 확인해 주세요.</p>'}`;box.hidden=false;$('confirmProxyPaste').hidden=false;$('proxyPasteResult').textContent='일반·아동·무지 후보가 함께 있는 품번은 종류를 선택한 뒤 적용해주세요.';
 }
 function normalizeProxyPhotoText(value){
  return String(value||'').normalize('NFKC').replace(/\b[0-9OQIL|]{2,8}[AM]?\b/gi,token=>{if(!/\d/.test(token))return token;const suffix=/[AM]$/i.test(token)?token.slice(-1).toUpperCase():'';const body=suffix?token.slice(0,-1):token;return body.replace(/[OQ]/gi,'0').replace(/[IL|]/gi,'1')+suffix}).replace(/[‐‑‒–—]/g,'-').replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n').trim();
@@ -286,7 +288,7 @@ async function analyzeProxyOrderPhoto(){
 }
 async function applyPastedOrder(event){
  if(event?.currentTarget?.id==='applyProxyPaste'||!pendingProxyPasteAnalysis)return renderProxyPasteAnalysis();const checked=key=>Boolean($('proxyPasteAnalysis')?.querySelector(`[data-smart-field="${key}"]:checked`)),fields=pendingProxyPasteAnalysis.fields,raw=checked('items')?pendingProxyPasteAnalysis.items:[],merged=new Map(),unmatched=[];
- for(const row of raw){const resolution=resolveProxyItem(row.item);let found=resolution.item;if(!found&&resolution.candidates.length>1)found=await chooseProxyItem(row.item,resolution.candidates,resolution.remembered);const itemNumber=found?.item_number||row.item;if(!found)unmatched.push(row.item);const key=normalizeItem(itemNumber),current=merged.get(key)||{item_number:itemNumber,qty:0};current.qty+=row.qty;merged.set(key,current)}
+ for(let index=0;index<raw.length;index++){const row=raw[index],resolution=resolveProxyItem(row.item),choice=$('proxyPasteAnalysis')?.querySelector(`[data-smart-item-choice="${index}"]`);let found=resolution.item;if(resolution.candidates.length>1){const selected=String(choice?.value||'').trim();if(!selected){alert(`${row.item} 품번의 일반·아동·무지 종류를 먼저 선택해주세요.`);choice?.focus();return}found=resolution.candidates.find(item=>priceKey(item.item_number)===priceKey(selected))||null}const itemNumber=found?.item_number||row.item;if(!found)unmatched.push(row.item);const key=normalizeItem(itemNumber),current=merged.get(key)||{item_number:itemNumber,qty:0};current.qty+=row.qty;merged.set(key,current)}
  if(checked('customer')&&fields.customer){const matched=customers.find(c=>normalizeCustomer(c.business_name)===normalizeCustomer(fields.customer));if(matched)selectUnifiedProxyParty({name:matched.business_name||matched.owner_name||matched.email,customerId:String(matched.id),owner:matched.owner_name||'',phone:matched.phone||'',kind:'가입 거래처'});else{document.querySelector('input[name="proxyCustomerMode"][value="direct"]').checked=true;$('proxyDirectName').value=fields.customer;$('proxyCustomerSearch').value=fields.customer;$('proxySelectedCustomerLabel').textContent=`새 미가입 거래처: ${fields.customer}`}updateCustomerMode();await loadProxyDestinations();await reloadSelectedCustomerPrices()}
  if(checked('delivery')&&fields.delivery)$('proxyDeliveryName').value=fields.delivery;if(checked('phone')&&fields.phone)$('proxyDeliveryPhone').value=fields.phone;if(checked('address')&&fields.address)$('proxyDeliveryAddress').value=fields.address;if(checked('memo')&&fields.memo)$('proxyMemo').value=fields.memo;
  if(selectedCustomerId())await loadProxyDestinations({deliveryName:checked('delivery')?fields.delivery:'',deliveryPhone:checked('phone')?fields.phone:'',deliveryAddress:checked('address')?fields.address:''});const parsed=[...merged.values()];if(parsed.length){$('proxyLines').innerHTML='';parsed.forEach(row=>addLine(row));refreshAllLinePrices()}$('proxyPasteResult').textContent=`선택 항목 적용 완료${parsed.length?` · ${parsed.length.toLocaleString()}품번`:''}${unmatched.length?` · 상품 미등록 확인 ${[...new Set(unmatched)].length}개`:''}`;pendingProxyPasteAnalysis=null;$('proxyPasteAnalysis').hidden=true;$('confirmProxyPaste').hidden=true;calc();scheduleProxyDraftSave();
@@ -317,9 +319,30 @@ function addLine(value={}){
  const row=document.createElement('div');row.className='proxy-line';
  if(value.price_manual===true)row.dataset.priceManual='1';
  row.innerHTML=`<input class="proxy-item" list="proxyItemList" autocomplete="off" placeholder="품번" value="${esc(value.item_number||'')}"><input class="proxy-qty" type="number" min="1" step="1" value="${Number(value.qty||1)}" placeholder="수량"><input class="proxy-price" type="number" min="0" step="1" value="${Number(value.price||0)}" placeholder="묶음/죽 단가"><strong class="proxy-line-total">0원</strong><button class="remove-line" type="button">삭제</button>`;
- const syncPrice=()=>{const input=row.querySelector('.proxy-item');const found=findItem(input.value);if(found){input.value=found.item_number;if(row.dataset.priceManual!=='1')row.querySelector('.proxy-price').value=effectiveProxyPrice(found.item_number,found.price)}calc()};
+ // 수기 입력에서도 2/2A, 12/12A처럼 기본·A·M 품번이 함께 있으면
+ // 일반 품번으로 자동 확정하지 않고 붙여넣기와 동일한 종류 선택창을 사용합니다.
+ let itemChoiceBusy=false;
+ const syncPrice=async()=>{
+  const input=row.querySelector('.proxy-item'),requested=String(input.value||'').trim(),requestKey=priceKey(requested);
+  if(!requestKey||itemChoiceBusy||row.dataset.resolvedItemKey===requestKey)return calc();
+  itemChoiceBusy=true;
+  try{
+   const resolution=resolveProxyItem(requested);
+   let found=resolution.item;
+   if(!found&&resolution.candidates.length>1)found=await chooseProxyItem(requested,resolution.candidates,resolution.remembered);
+   if(found){
+    input.value=found.item_number;
+    row.dataset.resolvedItemKey=priceKey(found.item_number);
+    if(row.dataset.priceManual!=='1')row.querySelector('.proxy-price').value=effectiveProxyPrice(found.item_number,found.price);
+   }else{
+    delete row.dataset.resolvedItemKey;
+    // 후보 선택을 취소했거나 미등록 품번이면 이전 품번의 단가가 남지 않게 합니다.
+    if(row.dataset.priceManual!=='1')row.querySelector('.proxy-price').value='0';
+   }
+  }finally{itemChoiceBusy=false;calc();scheduleProxyDraftSave()}
+ };
  row.querySelector('.remove-line').onclick=()=>{row.remove();if(!document.querySelector('.proxy-line'))addLine();calc();scheduleProxyDraftSave()};
- row.querySelector('.proxy-item').addEventListener('input',()=>{delete row.dataset.priceManual;const found=findItem(row.querySelector('.proxy-item').value);if(found){row.querySelector('.proxy-price').value=effectiveProxyPrice(found.item_number,found.price)}calc()});
+ row.querySelector('.proxy-item').addEventListener('input',()=>{delete row.dataset.priceManual;delete row.dataset.resolvedItemKey;const resolution=resolveProxyItem(row.querySelector('.proxy-item').value);if(resolution.item&&row.dataset.priceManual!=='1')row.querySelector('.proxy-price').value=effectiveProxyPrice(resolution.item.item_number,resolution.item.price);calc()});
  row.querySelector('.proxy-item').addEventListener('change',syncPrice);row.querySelector('.proxy-item').addEventListener('blur',syncPrice);
  row.querySelector('.proxy-qty').addEventListener('input',calc);row.querySelector('.proxy-price').addEventListener('input',()=>{row.dataset.priceManual='1';calc()});$('proxyLines').appendChild(row);syncPrice();
 }
