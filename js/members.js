@@ -114,6 +114,7 @@ function renderCustomerRow(c){
     <label>거래처명<input data-field="business_name" maxlength="100" value="${esc(c.business_name||'')}"></label>
     <label>대표자명<input data-field="owner_name" maxlength="100" value="${esc(c.owner_name||c.representative||'')}"></label>
     <label>연락처<input data-field="phone" maxlength="50" value="${esc(c.phone||'')}"></label>
+    <button type="button" class="cart-btn gray-btn" data-login-phone-target="${esc(c.id)}">로그인 번호 변경</button>
     <label class="wide">가입 주소<input data-field="address" maxlength="300" value="${esc(c.address||'')}"></label>
     <label>등급<select data-field="customer_grade"><option ${grade==='일반'?'selected':''}>일반</option><option ${grade==='우수'?'selected':''}>우수</option><option ${grade==='VIP'?'selected':''}>VIP</option><option ${String(grade).toUpperCase()==='VVIP'?'selected':''}>VVIP</option></select></label>
     <label>고객코드<input data-admin-meta="customer_code" maxlength="40" value="${esc(meta.customer_code||'')}" placeholder="예: A012"></label><label>거래처 애칭<input data-admin-meta="customer_tag" maxlength="40" value="${esc(meta.customer_tag||'')}" placeholder="예: 휴대폰주문"></label><label class="wide">관리자 메모<textarea data-field="admin_memo" placeholder="전화요망, 합배송, 후불 등">${esc(c.admin_memo||'')}</textarea></label>
@@ -153,10 +154,22 @@ async function toggleBlock(id,blocked){if(!confirm(blocked?'차단을 해제할�
 
 async function invokeAdminUserAction(payload){
  const {data,error}=await supabaseClient.functions.invoke('admin-user-management',{body:payload});
- if(error)throw new Error(error.message||'계정 관리 서버 연결에 실패했습니다.');
+ if(error){const detail=await error.context?.json?.().catch(()=>null);throw new Error(detail?.error||error.message||'계정 관리 서버 연결에 실패했습니다.');}
  if(data?.error)throw new Error(data.error);
  return data;
 }
+list.addEventListener('click',async event=>{
+ const button=event.target.closest('[data-login-phone-target]');if(!button)return;
+ const raw=prompt('거래처 본인 확인 후 새 로그인 휴대폰 번호를 입력하세요.');
+ if(raw===null)return;
+ const next=raw.replace(/[\s-]/g,'');
+ if(!/^01\d{8,9}$/.test(next))return alert('휴대폰 번호를 확인하세요.');
+ if(!confirm(`로그인 번호와 연락처를 ${phone(next)}로 변경할까요? 기존 비밀번호와 주문내역은 유지됩니다.`))return;
+ button.disabled=true;
+ try{const result=await invokeAdminUserAction({action:'change_customer_login_phone',target_id:button.dataset.loginPhoneTarget,phone:next});if(!result?.ok)throw new Error('서버에서 변경을 확인하지 못했습니다.');alert('변경했습니다. 새 번호와 기존 비밀번호로 로그인해 주세요.');await loadCustomers({preservePage:true});}
+ catch(error){alert('로그인 번호 변경 실패: '+error.message);}
+ finally{button.disabled=false;}
+});
 async function setCustomerPassword(id,button){
  const card=button.closest('.compact-customer-card');
  const first=card?.querySelector('[data-password-one]')?.value||'';

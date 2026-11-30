@@ -120,7 +120,7 @@ async function loadSourceData(){
   $('statsMessage').textContent='통계 데이터를 불러오는 중입니다.';
   // 미수금은 전체 주문 다운로드와 분리된 서버 집계를 즉시 시작합니다.
   // 화면 전체 통계가 늦어도 누적 미수금은 작은 결과 한 번으로 확정됩니다.
-  const receivablePromise=Promise.resolve(supabaseClient.rpc('admin_receivable_snapshot')).catch(error=>({error}));
+  const receivablePromise=supabaseClient.rpc('admin_receivable_snapshot');
   const [ordersResult,groupsResult,categoriesResult,mainsResult]=await Promise.all([
     fetchAllStatsRows('orders','created_at',true,'id,order_number,customer_id,customer_name,created_at,shipped_at,picking_verified_at,status,shipping_fee,item_number,qty,price,is_soldout,soldout_qty,warehouse_code,memo'),
     supabaseClient.from('product_groups').select('item_numbers,category_id,warehouse_code'),
@@ -138,25 +138,20 @@ async function loadSourceData(){
     nums.forEach(n=>productGroupMap.set(normalizeStatsItemNumber(n),g));
   });
   $('statsMessage').textContent='미납금액과 변경 이력을 추가로 집계하는 중입니다.';
-  const paymentUpdate=Promise.resolve(receivablePromise).then(paymentsResult=>{
-    if(paymentsResult.error)return false;
-    receivableRows=Array.isArray(paymentsResult.data)?paymentsResult.data:[];
-    receivableReady=true;
-    if(currentStats)renderMetrics(calculateStats());
-    renderReceivableLookup();
-    return true;
-  }).catch(error=>{console.warn('미수금 조회 실패:',error);return false});
   statsAuxLoadPromise=Promise.all([
     fetchAllStatsRows('deleted_order_history','deleted_at',true),
     fetchAllStatsRows('order_change_history','changed_at',true),
-    paymentUpdate,
+    receivablePromise,
     supabaseClient.from('customers').select('id,business_name,customer_tag')
-  ]).then(([deletedResult,changesResult,paymentOk,customersResult])=>{
+  ]).then(([deletedResult,changesResult,paymentsResult,customersResult])=>{
     deletedOrders=deletedResult.error?[]:(deletedResult.data||[]);
     orderChangeHistory=changesResult.error?[]:(changesResult.data||[]);
+    if(paymentsResult.error)throw paymentsResult.error;
+    receivableRows=Array.isArray(paymentsResult.data)?paymentsResult.data:[];
+    receivableReady=true;
     customerStatsMeta=new Map((customersResult.data||[]).map(c=>[String(c.id),c]));
     void writeStatsCache();
-    $('statsMessage').textContent=paymentOk?'':'기본 통계는 표시되었지만 미수금을 불러오지 못했습니다.';
+    $('statsMessage').textContent='';
   }).catch(error=>{
     console.warn('통계 부가정보 조회 생략:',error);
     $('statsMessage').textContent='기본 통계는 표시되었지만 미납금액·변경 이력 일부를 불러오지 못했습니다.';
@@ -470,15 +465,6 @@ function renderWarehouseRankings(rows,periodLabel=''){
   box.querySelectorAll('[data-warehouse-ranking-toggle]').forEach(button=>button.addEventListener('click',()=>{const code=button.dataset.warehouseRankingToggle;warehouseRankingExpanded[code]=!warehouseRankingExpanded[code];renderWarehouseRankings(rows,periodLabel);}));
 }
 
-function renderStatsAuxUpdates(){
-  const periodAnalytics=currentStats?.periodAnalytics;
-  currentStats={...calculateStats(),periodAnalytics};
-  renderMetrics(currentStats);
-  renderAuditSummary(currentStats);
-  renderReceivableCustomerList();
-  renderReceivableLookup();
-}
-
 function renderAll(){
   currentStats=calculateStats();renderMetrics(currentStats);renderAuditSummary(currentStats);$('warehouseSalesCards').innerHTML=currentStats.warehouseSales.map(w=>`<article class="product-card warehouse-sales-card warehouse-${w.code.toLowerCase()}"><span>${w.code} 출고지 매출</span><strong>${money(w.amount)}원</strong><small>${qty(w.qty)}죽</small></article>`).join('');currentStats.periodAnalytics=renderPeriodAnalytics();renderCategoryShare(currentStats.categories);
 }
@@ -504,11 +490,11 @@ function exportExcel(){
 function bindEvents(){
   $('statsRangeButtons').querySelectorAll('button').forEach(btn=>btn.addEventListener('click',()=>{currentRange=btn.dataset.range;$('statsRangeButtons').querySelectorAll('button').forEach(b=>b.classList.toggle('active',b===btn));renderAll();}));
   $('applyCustomRangeBtn').addEventListener('click',()=>{if(!$('statsStartDate').value||!$('statsEndDate').value)return alert('시작일과 종료일을 모두 선택해 주세요.');if($('statsStartDate').value>$('statsEndDate').value)return alert('시작일은 종료일보다 늦을 수 없습니다.');currentRange='custom';$('statsRangeButtons').querySelectorAll('button').forEach(b=>b.classList.remove('active'));renderAll();});
-  $('completedOnlyCheck').checked=true;$('completedOnlyCheck').disabled=true;$('refreshStatsBtn').addEventListener('click',async()=>{try{await loadSourceData();fillAnalysisYears();renderAll();await statsAuxLoadPromise;renderStatsAuxUpdates();}catch(e){$('statsMessage').textContent='통계 새로고침 실패: '+e.message;}});$('exportStatsBtn').addEventListener('click',exportExcel);
+  $('completedOnlyCheck').checked=true;$('completedOnlyCheck').disabled=true;$('refreshStatsBtn').addEventListener('click',async()=>{try{await loadSourceData();fillAnalysisYears();renderAll();await statsAuxLoadPromise;renderAll();renderReceivableCustomerList();renderReceivableLookup();}catch(e){$('statsMessage').textContent='통계 새로고침 실패: '+e.message;}});$('exportStatsBtn').addEventListener('click',exportExcel);
   $('statsAnalysisYear').addEventListener('change',renderAll);$('statsAnalysisMonth').addEventListener('change',()=>{$('monthlyRankingMonth').value=$('statsAnalysisMonth').value;renderAll()});$('monthlyRankingMonth').addEventListener('change',()=>{$('statsAnalysisMonth').value=$('monthlyRankingMonth').value;const y=String($('monthlyRankingMonth').value||'').split('-')[0];if(y&&[...$('statsAnalysisYear').options].some(o=>o.value===y))$('statsAnalysisYear').value=y;rankingExpanded={product:false,customer:false};renderAll()});$('rankingPeriodMode')?.addEventListener('change',()=>{rankingExpanded={product:false,customer:false};renderAll()});$('toggleTopProducts')?.addEventListener('click',()=>{rankingExpanded.product=!rankingExpanded.product;renderRankings(currentStats?.periodAnalytics||buildPeriodAnalytics())});$('toggleTopCustomers')?.addEventListener('click',()=>{rankingExpanded.customer=!rankingExpanded.customer;renderRankings(currentStats?.periodAnalytics||buildPeriodAnalytics())});$('salesChartMode').addEventListener('change',renderAll);
   $('receivableCustomer')?.addEventListener('change',renderReceivableLookup);$('receivableStart')?.addEventListener('change',renderReceivableLookup);$('receivableEnd')?.addEventListener('change',renderReceivableLookup);$('receivableListFilter')?.addEventListener('change',renderReceivableCustomerList);
   $('statusPeriodMode')?.addEventListener('change',updateStatusPeriodControls);$('statusPeriodDate')?.addEventListener('change',renderStatusPeriod);$('statusPeriodMonth')?.addEventListener('change',renderStatusPeriod);$('statusPeriodYear')?.addEventListener('change',renderStatusPeriod);
   document.querySelectorAll('[data-order-filter]').forEach(btn=>btn.addEventListener('click',()=>{const f=btn.dataset.orderFilter;location.href=`admin.html?status=${encodeURIComponent(f)}`;}));
 }
 
-document.addEventListener('DOMContentLoaded',async()=>{if(!(await guardAdmin()))return;setDefaultDates();setDefaultStatusPeriod();bindEvents();let cacheShown=false;const cached=await readStatsCache();if(applyStatsCache(cached)){cacheShown=true;fillAnalysisYears();fillStatusPeriodYears();updateStatusPeriodControls();initReceivableLookup();renderAll();const age=Math.max(0,Math.round((Date.now()-Number(cached.savedAt||0))/60000));$('statsMessage').textContent=`저장된 통계를 먼저 표시했습니다${age?` (${age}분 전)`:''}. 최신 데이터를 확인하고 있습니다.`;}try{await loadSourceData();fillAnalysisYears();fillStatusPeriodYears();updateStatusPeriodControls();if(!cacheShown)initReceivableLookup();else{initReceivableLookup();}renderAll();statsAuxLoadPromise?.then(()=>{renderStatsAuxUpdates();});}catch(e){$('statsMessage').textContent=(cacheShown?'저장된 통계는 표시했지만 최신화 실패: ':'통계 불러오기 실패: ')+e.message;}});
+document.addEventListener('DOMContentLoaded',async()=>{if(!(await guardAdmin()))return;setDefaultDates();setDefaultStatusPeriod();bindEvents();let cacheShown=false;const cached=await readStatsCache();if(applyStatsCache(cached)){cacheShown=true;fillAnalysisYears();fillStatusPeriodYears();updateStatusPeriodControls();initReceivableLookup();renderAll();const age=Math.max(0,Math.round((Date.now()-Number(cached.savedAt||0))/60000));$('statsMessage').textContent=`저장된 통계를 먼저 표시했습니다${age?` (${age}분 전)`:''}. 최신 데이터를 확인하고 있습니다.`;}try{await loadSourceData();fillAnalysisYears();fillStatusPeriodYears();updateStatusPeriodControls();if(!cacheShown)initReceivableLookup();else{initReceivableLookup();}renderAll();statsAuxLoadPromise?.then(()=>{renderAll();renderReceivableCustomerList();renderReceivableLookup();});}catch(e){$('statsMessage').textContent=(cacheShown?'저장된 통계는 표시했지만 최신화 실패: ':'통계 불러오기 실패: ')+e.message;}});

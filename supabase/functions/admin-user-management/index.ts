@@ -60,6 +60,36 @@ Deno.serve(async (req) => {
       }
     }
 
+    if (action === "change_customer_login_phone") {
+      if (callerProfile?.blocked === true || !(isDeveloper || (callerProfile?.is_admin === true && callerProfile.admin_role === "admin"))) {
+        return json({ error: "관리자 또는 개발관리자만 로그인 번호를 변경할 수 있습니다." }, 403);
+      }
+      const id = String(body.target_id || "");
+      const phone = String(body.phone || "").replace(/[\s-]/g, "");
+      if (!/^01\d{8,9}$/.test(phone) || !id || id === caller.id) return json({ error: "대상 거래처와 새 휴대폰 번호를 확인하세요." }, 400);
+      const { data: target, error: profileError } = await admin.from("customers").select("id,is_admin,admin_role,email").eq("id", id).maybeSingle();
+      if (profileError || !target || target.is_admin !== false) return json({ error: "일반 거래처 계정만 변경할 수 있습니다." }, 400);
+      const { data: auth, error: authError } = await admin.auth.admin.getUserById(id);
+      const oldEmail = auth?.user?.email || "";
+      if (authError || !/^01\d{8,9}@phone\.designsocks\.kr$/.test(oldEmail)) return json({ error: "휴대폰 번호로 가입한 거래처만 변경할 수 있습니다." }, 400);
+      const email = `${phone}@phone.designsocks.kr`;
+      const { data: duplicate, error: duplicateError } = await admin.from("customers").select("id").eq("email", email).neq("id", id).limit(1);
+      if (duplicateError) return json({ error: "번호 중복 확인에 실패했습니다." }, 500);
+      if (duplicate?.length) return json({ error: "이미 등록된 로그인 번호입니다." }, 409);
+      if (email !== oldEmail) {
+        const result = await admin.auth.admin.updateUserById(id, { email });
+        if (result.error) return json({ error: result.error.code === "email_exists" ? "이미 등록된 로그인 번호입니다." : "인증 계정 번호 변경에 실패했습니다." }, 400);
+      }
+      const { data: saved, error: saveError } = await admin.from("customers").update({ email, phone }).eq("id", id).eq("is_admin", false).select("id").maybeSingle();
+      if (saveError || !saved) {
+        const current = await admin.auth.admin.getUserById(id);
+        const rollback = email !== oldEmail && current.data?.user?.email === email
+          ? await admin.auth.admin.updateUserById(id, { email: oldEmail }) : null;
+        return json({ error: rollback && !rollback.error ? "거래처 정보 저장 실패로 로그인 번호를 원래대로 돌렸습니다." : "거래처 정보 동기화에 실패했습니다. 로그인 번호와 연락처를 확인하세요." }, 500);
+      }
+      return json({ ok: true });
+    }
+
     if (action === "set_password") {
       const targetId = String(body.target_id || "");
       const password = String(body.password || "");
