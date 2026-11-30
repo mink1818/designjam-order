@@ -18,7 +18,11 @@ function applyManagerBarcodeOnly(page){
     if(title)title.textContent='🖨 바코드관리';
     if(caption)caption.textContent='품번 조회·바코드 라벨 출력';
     const keep=document.getElementById('barcodeManagement');
-    document.querySelectorAll('main.products-admin-page > *').forEach(el=>{if(el!==keep){el.hidden=true;el.style.setProperty('display','none','important')}});
+    const main=document.querySelector('main.products-admin-page');
+    // The accordion may already have moved the barcode panel into a shared wrapper.
+    // Extract only that panel; unhiding the wrapper would also expose product editors.
+    if(main&&keep&&main.contains(keep)&&keep.parentElement!==main)main.appendChild(keep);
+    main?.querySelectorAll(':scope > *').forEach(el=>{if(el!==keep){el.hidden=true;el.style.setProperty('display','none','important')}});
     if(keep){keep.hidden=false;keep.style.removeProperty('display');setTimeout(()=>keep.scrollIntoView({block:'start'}),0);}
   }
 }
