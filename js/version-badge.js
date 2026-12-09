@@ -1,5 +1,5 @@
 (()=>{
-  const RELEASE_VERSION='V6.8.10';
+  const RELEASE_VERSION='V6.8.14';
   function addBadge(version){
     let b=document.getElementById('appVersionBadge');
     if(!b){
@@ -22,7 +22,7 @@
       if(res.ok){
         const data=await res.json();
         localStorage.setItem(CHECK_KEY,String(Date.now()));
-        if(data?.version)addBadge('V'+String(data.version).replace(/^V/i,''));
+        if(data?.version===RELEASE_VERSION.slice(1))addBadge(RELEASE_VERSION);
       }
     }catch(_){/* offline: bundled release version stays visible */}
   }

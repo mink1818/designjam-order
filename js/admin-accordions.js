@@ -56,6 +56,7 @@
   }
 
   function setupProducts(){
+    if(document.documentElement.classList.contains('manager-barcode-only'))return;
     const main=document.querySelector('main.products-admin-page');
     if(!main)return;
     const toolbar=document.querySelector('.admin-product-toolbar');
