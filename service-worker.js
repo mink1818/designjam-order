@@ -1,4 +1,4 @@
-const CACHE_NAME='design-socks-v6-8-14';
+const CACHE_NAME='design-socks-v6-8-15';
 const APP_SHELL=[
   '/offline.html?v=66200',
   '/css/main.css?v=67012',
@@ -8,7 +8,7 @@ const APP_SHELL=[
   '/css/customer-share-document.css?v=66040',
   '/js/customer-share-document.js?v=66200',
   '/js/pwa.js?v=68090',
-  '/js/version-badge.js?v=68140',
+  '/js/version-badge.js?v=68150',
   '/customer-notes.html?v=66678',
   '/css/customer-notes.css?v=66678',
   '/js/customer-notes.js?v=66678',
