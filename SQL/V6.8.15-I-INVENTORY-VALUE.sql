@@ -26,7 +26,7 @@ begin
     'missing',count(*) filter(where price is null and quantity>0),
     'checked_at',statement_timestamp(),
     'rows',coalesce((select jsonb_agg(to_jsonb(p) order by p.item_number) from
-      (select * from valued order by item_number limit 50 offset ((greatest(1,coalesce(p_page,1))::bigint-1)*50)) p),'[]'::jsonb)
+      (select * from valued order by item_number limit (case when p_page=0 then null else 50 end) offset ((greatest(1,coalesce(p_page,1))::bigint-1)*50)) p),'[]'::jsonb)
   ) into result from valued;
   return result;
 end;

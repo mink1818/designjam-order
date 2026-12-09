@@ -1,5 +1,5 @@
 (()=>{
-  const RELEASE_VERSION='V6.8.15';
+  const RELEASE_VERSION='V6.8.16';
   function addBadge(version){
     let b=document.getElementById('appVersionBadge');
     if(!b){
